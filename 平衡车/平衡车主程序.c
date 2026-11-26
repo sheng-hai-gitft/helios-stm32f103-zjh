@@ -30,7 +30,7 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-#define kusi 0.3
+#define kusi 0.35
 #define long_data 24
 /* USER CODE END PTD */
 
@@ -73,9 +73,9 @@ const osThreadAttr_t myTask02_attributes = {
 ICM_Data_t ICM_data;
 uint8_t data[long_data]={0},data1[long_data]={0},rx_flag=0;
 uint8_t i=0;
-float ax,ay,az,wy,dax,day,daz,dwy,w=0.01,pitch,p=0;
+float ax,ay,az,wy,wy1,dax,day,daz,dwy,w=0.01,pitch,pitch1=1,p=0;
 float dpitch=0,dpitch1=0;
-int kp=0,ki=0,kd=0;
+int kp=370,ki=0,kd=0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -112,7 +112,9 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-
+	/*CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+	DWT->CYCCNT = 0;
+	DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;*/
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -520,13 +522,14 @@ void StartDefaultTask(void *argument)
   /* USER CODE BEGIN 5 */
 	start();
 	ICM_Init();
-	dax=-0.1956;///-0.19---0.20
+	dax=-0.1656;///-0.19---0.20
 	day=-0.186;//-0.18--0.19
 	daz=0.3816;//0.33--0.43*/
 	dwy=-1.4732;
   /* Infinite loop */
   for(;;)
   {
+	  uint32_t t0 = DWT->CYCCNT;
 
     ICM_GetData(&ICM_data);
     //if(fabsf(fabsf(ax)-fabsf(ICM_data.acc_x_g-dax))>w){}
@@ -534,26 +537,31 @@ void StartDefaultTask(void *argument)
     	//if(fabsf(fabsf(ay)-fabsf(ICM_data.acc_y_g-day))>w){ay=ICM_data.acc_y_g-day;}
         //if(fabsf(fabsf(az)-fabsf(ICM_data.acc_z_g-daz))>w){}
         az=ICM_data.acc_z_g-daz;
-        wy=ICM_data.gyro_y_dps-dwy;
+        wy=0.9*(ICM_data.gyro_y_dps-dwy)+0.1*wy1;
 
-    	pitch = atan2f( ax, az ) * 57.3;
+        pitch=atan2f( ax, az )*57.3;
     	if(pitch<0){pitch=360+pitch;}
+        pitch=0.9*pitch+0.1*pitch1;
 
     	dpitch=pitch-182;
-    	p=kp*dpitch/1000-ki*(dpitch+dpitch1)/1000+kd*wy/10000+kusi;
+    	p=kp*sinf(dpitch/57.3)/20-ki*(dpitch+dpitch1)/1000+kd*wy/20000+kusi;
      if(p<=-80){p=-80;}
      if(p>=80){p=80;}
-    if(pitch>182&&pitch<250){
-
-
+    if(pitch>182&&pitch<260){
+      // if(pitch>202){p=p+0.2*kp*dpitch/1000;}
     	   blance(1,p);
     }
     if(pitch<182&&pitch>120){
-
+    	//if(pitch<162){p=p-0.2*kp*dpitch/1000;}
     	   blance(2,-p+kusi+kusi);
     }
     dpitch1=dpitch;
-    osDelay(1);
+    pitch1=pitch;
+    wy1=wy;
+
+   // uint32_t t1 = DWT->CYCCNT;
+    //uint32_t cycles = t1 - t0;//1.71ms
+    osDelay(3);
 
   }
 
@@ -592,7 +600,7 @@ void StartTask02(void *argument)
 			HAL_Delay(1);
 			rx_flag=0;
 	  }
-    osDelay(10);
+    osDelay(50);
   }
   /* USER CODE END StartTask02 */
 }
