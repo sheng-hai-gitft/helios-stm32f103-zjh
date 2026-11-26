@@ -71,8 +71,9 @@ const osThreadAttr_t myTask02_attributes = {
 };
 /* USER CODE BEGIN PV */
 ICM_Data_t ICM_data;
-uint8_t data[long_data]={0},data1[long_data]={0},rx_flag=0;
-uint8_t i=0;
+uint8_t data[long_data]={0},data1[long_data]={0};
+volatile uint8_t rx_flag=0;
+uint8_t i=0,DWTI=1;
 float ax,ay,az,wy,wy1,dax,day,daz,dwy,w=0.01,pitch,pitch1=1,p=0;
 float dpitch=0,dpitch1=0;
 int kp=370,ki=0,kd=0;
@@ -112,9 +113,9 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-	/*CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+	CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
 	DWT->CYCCNT = 0;
-	DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;*/
+	DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -526,12 +527,18 @@ void StartDefaultTask(void *argument)
 	day=-0.186;//-0.18--0.19
 	daz=0.3816;//0.33--0.43*/
 	dwy=-1.4732;
+	float cycles=0.00018;
+	uint32_t t1,t0;
+	uint8_t  dd=0;
+	uint8_t i2cc1,i2cc2;
   /* Infinite loop */
   for(;;)
   {
-	  uint32_t t0 = DWT->CYCCNT;
+	for(i2cc1=5;i2cc1>=2;i2cc1--){
+          i2cc2=ICM_GetData(&ICM_data);
+	    if(i2cc2==0){break;}
+	}
 
-    ICM_GetData(&ICM_data);
     //if(fabsf(fabsf(ax)-fabsf(ICM_data.acc_x_g-dax))>w){}
     ax=ICM_data.acc_x_g-dax;
     	//if(fabsf(fabsf(ay)-fabsf(ICM_data.acc_y_g-day))>w){ay=ICM_data.acc_y_g-day;}
@@ -540,28 +547,39 @@ void StartDefaultTask(void *argument)
         wy=0.9*(ICM_data.gyro_y_dps-dwy)+0.1*wy1;
 
         pitch=atan2f( ax, az )*57.3;
-    	if(pitch<0){pitch=360+pitch;}
-        pitch=0.9*pitch+0.1*pitch1;
+        if(DWTI!=1){
+        	t1 = DWT->CYCCNT;
+        	cycles = (t1 - t0)/72000;
+        }
+        else {DWTI=0;}
 
+        pitch=pitch*0.6+(pitch1 + wy*cycles*0.001)*0.4;
+
+         t0 = DWT->CYCCNT;
+
+    	if(pitch<0){pitch=360+pitch;}
     	dpitch=pitch-182;
-    	p=kp*sinf(dpitch/57.3)/20-ki*(dpitch+dpitch1)/1000+kd*wy/20000+kusi;
+    	p=kp*dpitch/1000-ki*(dpitch+dpitch1)/1000+kd*wy/20000+kusi;
      if(p<=-80){p=-80;}
      if(p>=80){p=80;}
     if(pitch>182&&pitch<260){
       // if(pitch>202){p=p+0.2*kp*dpitch/1000;}
     	   blance(1,p);
+    	   dd=1;
+
     }
     if(pitch<182&&pitch>120){
     	//if(pitch<162){p=p-0.2*kp*dpitch/1000;}
     	   blance(2,-p+kusi+kusi);
+    	   dd=1;
     }
+    if(dd==0||i2cc1<2){blance(1,0);}
     dpitch1=dpitch;
     pitch1=pitch;
     wy1=wy;
 
-   // uint32_t t1 = DWT->CYCCNT;
-    //uint32_t cycles = t1 - t0;//1.71ms
-    osDelay(3);
+
+    osDelay(1);
 
   }
 
@@ -584,12 +602,13 @@ void StartTask02(void *argument)
   for(;;)
   {
 	  if(rx_flag==1){
-		  for(i=0;i<=long_data;i++){
+		  for(i=0;i<=long_data-2;i++){
 			  if(data[i]==0xAA&&data[i+1]==0x1B){break;}
-			  if(i>=long_data){
+			  if(i>=long_data-2){
 				  for(i=0;i<=long_data;i++){
 					  data[i]=0;
 				  }
+			  if(i>=long_data-2){i=0;}
 			  }
 		  }
 			memcpy(&kp,&data[i+2],2);
@@ -597,7 +616,6 @@ void StartTask02(void *argument)
 			memcpy(&ki,&data[i+6],2);
 			memcpy(&data1,&data,long_data);
 			HAL_UART_Transmit_DMA(&huart1, data1, long_data);
-			HAL_Delay(1);
 			rx_flag=0;
 	  }
     osDelay(50);
