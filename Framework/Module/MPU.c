@@ -25,9 +25,16 @@ static uint8_t MPU6050_ReadReg(uint8_t reg)
 }
 
 // 连续读多个寄存器
-static void MPU6050_ReadRegs(uint8_t reg, uint8_t len, uint8_t *buf)
+uint8_t MPU6050_ReadRegs(uint8_t reg, uint8_t len, uint8_t *buf)
 {
-    HAL_I2C_Mem_Read(&hi2c1, 0xD0, reg, I2C_MEMADD_SIZE_8BIT, buf, len,100);
+	HAL_StatusTypeDef ret;
+    ret=HAL_I2C_Mem_Read(&hi2c1, 0xD0, reg, I2C_MEMADD_SIZE_8BIT, buf, len,100);
+    if(ret != HAL_OK)
+    	{
+    		I2C1_Bus_Reset();
+    		return 1;
+    	}
+    	return 0;
 }
 
 /**
@@ -49,7 +56,13 @@ uint8_t MPU6050_Init(void)
     // 3. 读取芯片ID，验证硬件连接
    // chip_id = MPU6050_ReadReg(0x75);
    // if(chip_id != 0x68) return 1;
-
+    uint8_t retry = 5;
+       while(retry--)
+       {
+           if(MPU6050_ReadReg(0x75) == 0x68) break;
+           HAL_Delay(50);
+       }
+       if(retry == 0||retry ==255) return 1; // 通信彻底失败
     // 4. 配置采样率：500Hz
     MPU6050_WriteReg(0x19, 0x01);
 
@@ -70,32 +83,35 @@ uint8_t MPU6050_Init(void)
 /**
  * @brief  读取14字节原始数据（加速度+温度+陀螺仪）
  */
-void MPU6050_ReadRawData(MPU6050_RawData_t *data)
+uint8_t MPU6050_ReadRawData(MPU6050_RawData_t *data)
 {
     uint8_t buf[14];
+    uint8_t i2cc;
     // 寄存器地址连续，一次性读取效率更高
-    MPU6050_ReadRegs(0x3B, 14, buf);
+   i2cc= MPU6050_ReadRegs(0x3B, 14, buf);
 
     //data->acc_x  = (int16_t)((buf[0]  << 8) | buf[1]);
     data->acc_y  = (int16_t)((buf[2]  << 8) | buf[3]);
     data->acc_z  = (int16_t)((buf[4]  << 8) | buf[5]);
     //data->temp   = (int16_t)((buf[6]  << 8) | buf[7]);
     //data->gyro_x = (int16_t)((buf[8]  << 8) | buf[9]);
-    //data->gyro_y = (int16_t)((buf[10] << 8) | buf[11]);
+    data->gyro_y = (int16_t)((buf[10] << 8) | buf[11]);
     //data->gyro_z = (int16_t)((buf[12] << 8) | buf[13]);
+    return i2cc;
 }
 
 /**
  * @brief  获取转换后的物理量数据
  */
-void MPU6050_GetData(MPU6050_Data_t *data)
+uint8_t MPU6050_GetData(MPU6050_Data_t *data)
 {
     MPU6050_RawData_t raw;
-    MPU6050_ReadRawData(&raw);
+    uint8_t c2i;
+   c2i= MPU6050_ReadRawData(&raw);
 
     // 加速度转换：±2g 对应灵敏度 16384 LSB/g
-   // data->acc_x_g = (raw.acc_x / 16384.0f)*9.8;
-    data->acc_y_g = (raw.acc_y / 16384.0f)*9.8;
+    data->acc_x_g = (raw.acc_x / 16384.0f)*9.8;
+   // data->acc_y_g = (raw.acc_y / 16384.0f)*9.8;
     data->acc_z_g = (raw.acc_z / 16384.0f)*9.8;
 
     // 温度转换：官方公式 Temp = raw/340 + 36.53
@@ -103,8 +119,9 @@ void MPU6050_GetData(MPU6050_Data_t *data)
 
     // 陀螺仪转换：±250°/s 对应灵敏度 16.4 LSB/(°/s)
     //data->gyro_x_dps = (raw.gyro_x / 131.0f);
-    //data->gyro_y_dps = (raw.gyro_y / 131.0f);
+    data->gyro_y_dps = (raw.gyro_y / 131.0f);
     //data->gyro_z_dps = (raw.gyro_z / 131.0f);
+    return c2i;
 }
 
 void I2C1_Bus_Reset(void)
