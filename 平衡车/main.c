@@ -30,8 +30,10 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-#define kusi 0.35
-#define long_data 24
+#define kusi 0.35      //电机补偿
+#define long_data 24     //蓝牙数据长度
+#define quiet_andle 182  //直立角
+#define complementation 0.98  //互补滤波
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -59,15 +61,15 @@ DMA_HandleTypeDef hdma_usart1_tx;
 osThreadId_t defaultTaskHandle;
 const osThreadAttr_t defaultTask_attributes = {
   .name = "defaultTask",
-  .stack_size = 512 * 4,
-  .priority = (osPriority_t) osPriorityNormal,
+  .stack_size = 1024 * 4,
+  .priority = (osPriority_t) osPriorityNormal1,
 };
 /* Definitions for myTask02 */
 osThreadId_t myTask02Handle;
 const osThreadAttr_t myTask02_attributes = {
   .name = "myTask02",
   .stack_size = 256 * 4,
-  .priority = (osPriority_t) osPriorityAboveNormal,
+  .priority = (osPriority_t) osPriorityNormal2,
 };
 /* USER CODE BEGIN PV */
 ICM_Data_t ICM_data;
@@ -76,7 +78,7 @@ volatile uint8_t rx_flag=0;
 uint8_t i=0,DWTI=1;
 float ax,ay,az,wy,wy1,dax,day,daz,dwy,w=0.01,pitch,pitch1=1,p=0;
 float dpitch=0,dpitch1=0;
-int kp=370,ki=0,kd=0;
+int kp=420,ki=0,kd=0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -100,7 +102,7 @@ void StartTask02(void *argument);
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
       if (huart->Instance == USART1) {
           rx_flag = 1; // 标记一帧定长数据接收完成
-          HAL_UART_Receive_DMA(&huart1, data, long_data);
+
       }
   }
 /* USER CODE END 0 */
@@ -521,6 +523,7 @@ static void MX_GPIO_Init(void)
 void StartDefaultTask(void *argument)
 {
   /* USER CODE BEGIN 5 */
+	I2C1_Bus_Reset();
 	start();
 	ICM_Init();
 	dax=-0.1656;///-0.19---0.20
@@ -538,7 +541,10 @@ void StartDefaultTask(void *argument)
           i2cc2=ICM_GetData(&ICM_data);
 	    if(i2cc2==0){break;}
 	}
-
+    if(i2cc2!=0){
+    	I2C1_Bus_Reset();
+    	ICM_GetData(&ICM_data);
+    }
     //if(fabsf(fabsf(ax)-fabsf(ICM_data.acc_x_g-dax))>w){}
     ax=ICM_data.acc_x_g-dax;
     	//if(fabsf(fabsf(ay)-fabsf(ICM_data.acc_y_g-day))>w){ay=ICM_data.acc_y_g-day;}
@@ -547,28 +553,30 @@ void StartDefaultTask(void *argument)
         wy=0.9*(ICM_data.gyro_y_dps-dwy)+0.1*wy1;
 
         pitch=atan2f( ax, az )*57.3;
+        if(pitch<0){pitch=360+pitch;}
         if(DWTI!=1){
         	t1 = DWT->CYCCNT;
         	cycles = (t1 - t0)/72000;
         }
         else {DWTI=0;}
 
-        pitch=pitch*0.6+(pitch1 + wy*cycles*0.001)*0.4;
+
+        pitch=pitch*complementation+(pitch1 - wy*cycles*0.001)*(1-complementation);
 
          t0 = DWT->CYCCNT;
 
-    	if(pitch<0){pitch=360+pitch;}
+
     	dpitch=pitch-182;
     	p=kp*dpitch/1000-ki*(dpitch+dpitch1)/1000+kd*wy/20000+kusi;
      if(p<=-80){p=-80;}
      if(p>=80){p=80;}
-    if(pitch>182&&pitch<260){
+    if(pitch>quiet_andle&&pitch<quiet_andle+60){
       // if(pitch>202){p=p+0.2*kp*dpitch/1000;}
     	   blance(1,p);
     	   dd=1;
 
     }
-    if(pitch<182&&pitch>120){
+    if(pitch<quiet_andle&&pitch>quiet_andle-60){
     	//if(pitch<162){p=p-0.2*kp*dpitch/1000;}
     	   blance(2,-p+kusi+kusi);
     	   dd=1;
@@ -608,7 +616,7 @@ void StartTask02(void *argument)
 				  for(i=0;i<=long_data;i++){
 					  data[i]=0;
 				  }
-			  if(i>=long_data-2){i=0;}
+			  if(i>=long_data-2){i=0;break;}
 			  }
 		  }
 			memcpy(&kp,&data[i+2],2);
@@ -616,6 +624,7 @@ void StartTask02(void *argument)
 			memcpy(&ki,&data[i+6],2);
 			memcpy(&data1,&data,long_data);
 			HAL_UART_Transmit_DMA(&huart1, data1, long_data);
+			HAL_UART_Receive_DMA(&huart1, data, long_data);
 			rx_flag=0;
 	  }
     osDelay(50);
