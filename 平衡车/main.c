@@ -30,10 +30,11 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-#define kusi 0.35      //电机补偿
+#define kusi 0.2      //电机补偿
 #define long_data 24     //蓝牙数据长度
 #define quiet_andle 182  //直立角
-#define complementation 0.98  //互补滤波
+#define complementation 0.01 //互补滤波
+#define KRM 0.85  //卡尔曼滤波
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -76,9 +77,9 @@ ICM_Data_t ICM_data;
 uint8_t data[long_data]={0},data1[long_data]={0};
 volatile uint8_t rx_flag=0;
 uint8_t i=0,DWTI=1;
-float ax,ay,az,wy,wy1,dax,day,daz,dwy,w=0.01,pitch,pitch1=1,p=0;
+float ax,ay,az,wy,wy1,dax,day,daz,dwy,w=0.01,pitch,pitch1=1,pitchy,pitchz,p=0;
 float dpitch=0,dpitch1=0;
-int kp=420,ki=0,kd=0;
+int kp=800,ki=0,kd=0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -550,7 +551,7 @@ void StartDefaultTask(void *argument)
     	//if(fabsf(fabsf(ay)-fabsf(ICM_data.acc_y_g-day))>w){ay=ICM_data.acc_y_g-day;}
         //if(fabsf(fabsf(az)-fabsf(ICM_data.acc_z_g-daz))>w){}
         az=ICM_data.acc_z_g-daz;
-        wy=0.9*(ICM_data.gyro_y_dps-dwy)+0.1*wy1;
+        wy=ICM_data.gyro_y_dps-dwy;
 
         pitch=atan2f( ax, az )*57.3;
         if(pitch<0){pitch=360+pitch;}
@@ -560,17 +561,18 @@ void StartDefaultTask(void *argument)
         }
         else {DWTI=0;}
 
-
-        pitch=pitch*complementation+(pitch1 - wy*cycles*0.001)*(1-complementation);
+        pitch=pitch*complementation+(pitch1 - (0.35*wy1+0.65*wy)*cycles*0.001)*(1-complementation);
+      /*  pitchy=pitch1-wy1*cycles*0.001;
+        pitch=pitch*KRM+pitchy*(1-KRM);*/
 
          t0 = DWT->CYCCNT;
 
 
-    	dpitch=pitch-182;
-    	p=kp*dpitch/1000-ki*(dpitch+dpitch1)/1000+kd*wy/20000+kusi;
-     if(p<=-80){p=-80;}
-     if(p>=80){p=80;}
-    if(pitch>quiet_andle&&pitch<quiet_andle+60){
+    	dpitch=pitch-quiet_andle;
+    	p=kp*dpitch/500-ki*pitchz/1000+kd*wy/20000+kusi;
+     if(p<=-50){p=-50;}
+     if(p>=80){p=50;}
+    if(pitch>quiet_andle&&pitch<quiet_andle+55){
       // if(pitch>202){p=p+0.2*kp*dpitch/1000;}
     	   blance(1,p);
     	   dd=1;
@@ -581,11 +583,12 @@ void StartDefaultTask(void *argument)
     	   blance(2,-p+kusi+kusi);
     	   dd=1;
     }
+    if(pitch>55+quiet_andle){blance(2,0.7);}
     if(dd==0||i2cc1<2){blance(1,0);}
     dpitch1=dpitch;
     pitch1=pitch;
     wy1=wy;
-
+    pitchz+=dpitch;
 
     osDelay(1);
 
